@@ -30,6 +30,9 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+/* No pull-to-refresh: scrolling up at the top of the page on a phone reloaded the whole
+   app and threw away half-filled forms and the scroll position. */
+html, body { overscroll-behavior-y: none; }
 body {
   margin: 0;
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;

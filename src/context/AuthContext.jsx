@@ -12,6 +12,8 @@ export function AuthProvider({ children }) {
   // re-checked, so the screen is not swapped for "Checking login…" and a half-filled
   // form (new loan etc.) is not lost.
   const checkedUser = useRef(null);
+  // User already confirmed as admin in this tab.
+  const knownAdmin = useRef(null);
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -22,21 +24,32 @@ export function AuthProvider({ children }) {
       setSession(sess);
       if (!sess) {
         checkedUser.current = null;
+        knownAdmin.current = null;
         setAdmin(null);
         setLoading(false);
         return;
       }
       if (checkedUser.current === sess.user.id) return;
       checkedUser.current = sess.user.id;
-      setLoading(true);
+      // Only the first check blanks the screen. A re-check (after a network hiccup) runs
+      // quietly, so the page and any half-filled form stay as they are.
+      const known = knownAdmin.current === sess.user.id;
+      if (!known) setLoading(true);
       const { data, error } = await supabase
         .from('admins')
         .select('user_id, name')
         .eq('user_id', sess.user.id)
         .maybeSingle();
       if (!alive) return;
-      if (error) checkedUser.current = null; // network hiccup: check again next time
-      setAdmin(data || null);
+      if (error) {
+        // Network hiccup / slow database: check again next time, and keep the admin we
+        // already know instead of showing "Access denied".
+        checkedUser.current = null;
+        if (!known) setAdmin(null);
+      } else {
+        knownAdmin.current = data ? sess.user.id : null;
+        setAdmin(data || null);
+      }
       setLoading(false);
     }
 

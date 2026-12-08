@@ -8,6 +8,7 @@ import { fmtDateLong, money, round2, toNum, todayStr } from '../../lib/format.js
 import { FREQ, deriveLoan, freqOf } from '../../lib/loanMath.js';
 import { canSyncPayout, isCashDisbursement, loanOverridesAfterEdit, loanPayoutEdits } from '../../lib/loanEdits.js';
 import { useAction, useLoad } from '../../lib/hooks.js';
+import { clearDraft, readDraft, useDraft } from '../../lib/draft.js';
 import { q, supabase } from '../../lib/supabase.js';
 import { BORROWER_FIELDS, BorrowerFields, cleanBorrower } from './BorrowerForm.jsx';
 import { DaysToCut, DuesCutPicker, duesCutErrors, duesCutRows, saveDuesCuts } from './DuesCut.jsx';
@@ -48,7 +49,10 @@ export default function LoanForm() {
   const [busy, run] = useAction(toast);
 
   const today = todayStr();
-  const [form, setForm] = useState({
+  // New loan: what was typed is kept in the tab, so a page reload does not wipe the form.
+  const draftKey = `loan-draft:${params.toString()}`;
+  const [draft] = useState(() => (isEdit ? null : readDraft(draftKey)));
+  const [form, setForm] = useState(() => draft?.form || {
     frequency: 'daily',
     principal: '10000',
     interest_pct: '4',
@@ -66,21 +70,21 @@ export default function LoanForm() {
     status: 'active',
     notes: '',
   });
-  const [ov, setOv] = useState({});
-  const [borrowerMode, setBorrowerMode] = useState('existing');
-  const [borrowerId, setBorrowerId] = useState(params.get('borrower') || '');
+  const [ov, setOv] = useState(draft?.ov || {});
+  const [borrowerMode, setBorrowerMode] = useState(draft?.borrowerMode || 'existing');
+  const [borrowerId, setBorrowerId] = useState(draft?.borrowerId ?? (params.get('borrower') || ''));
   const [borrowerSearch, setBorrowerSearch] = useState('');
-  const [newBorrower, setNewBorrower] = useState({ ...BORROWER_FIELDS });
-  const [giveNow, setGiveNow] = useState(true);
-  const [giveAmount, setGiveAmount] = useState('');
-  const [giveMode, setGiveMode] = useState('cash');
+  const [newBorrower, setNewBorrower] = useState(draft?.newBorrower || { ...BORROWER_FIELDS });
+  const [giveNow, setGiveNow] = useState(draft?.giveNow ?? true);
+  const [giveAmount, setGiveAmount] = useState(draft?.giveAmount ?? '');
+  const [giveMode, setGiveMode] = useState(draft?.giveMode || 'cash');
   const [ready, setReady] = useState(!isEdit);
   const [loadError, setLoadError] = useState(null);
   const [originalLoan, setOriginalLoan] = useState(null);
   const [disbursements, setDisbursements] = useState([]);
   const [payoutAmounts, setPayoutAmounts] = useState({});
   const [syncPayout, setSyncPayout] = useState(false);
-  const [defaultsApplied, setDefaultsApplied] = useState(false);
+  const [defaultsApplied, setDefaultsApplied] = useState(Boolean(draft));
 
   const borrowers = useLoad(getBorrowers, []);
 
@@ -92,11 +96,11 @@ export default function LoanForm() {
   );
   const old = oldLoan.data;
   const oldBalance = old ? round2(toNum(old.outstanding)) : 0;
-  const [adjust, setAdjust] = useState('');
+  const [adjust, setAdjust] = useState(draft?.adjust ?? '');
   // On: renewed loan is closed, the uncut part is a discount. Off: cut only part, loan keeps running.
-  const [closeOld, setCloseOld] = useState(true);
-  const [oldPenalty, setOldPenalty] = useState('0');
-  const [renewReady, setRenewReady] = useState(false);
+  const [closeOld, setCloseOld] = useState(draft?.closeOld ?? true);
+  const [oldPenalty, setOldPenalty] = useState(draft?.oldPenalty ?? '0');
+  const [renewReady, setRenewReady] = useState(Boolean(draft));
   useEffect(() => {
     if (!old || renewReady) return;
     setBorrowerId(old.borrower_id);
@@ -127,12 +131,15 @@ export default function LoanForm() {
   const adjustAmt = renewId ? round2(adjust) : 0;
   const oldPenAmt = renewId ? round2(oldPenalty) : 0;
   // Optional: cut old loans' overdue (+ penalty) from this loan's cash; those loans keep running (migrations 016, 027).
-  const [cuts, setCuts] = useState({});
+  const [cuts, setCuts] = useState(draft?.cuts || {});
   const cutRows = (running.data || [])
     .filter((r) => cuts[r.id]?.on)
     .map((r) => ({ ...r, cut: round2(cuts[r.id].amount), pen: round2(cuts[r.id].penalty), max: round2(toNum(r.outstanding)) }));
   // Someone else's dues cut from this loan (Dave's loan pays G2's overdue + penalty, migration 027).
-  const [otherCuts, setOtherCuts] = useState([]);
+  const [otherCuts, setOtherCuts] = useState(draft?.otherCuts || []);
+  useDraft(draftKey, {
+    form, ov, borrowerMode, borrowerId, newBorrower, giveNow, giveAmount, giveMode, adjust, closeOld, oldPenalty, cuts, otherCuts,
+  }, !isEdit);
   const otherRows = duesCutRows(otherCuts);
   const otherClosed = otherRows.filter((r) => r.close).map((r) => `#${r.loan.loan_no}`).join(', ');
   const cutTotal = round2(cutRows.reduce((t, r) => t + r.cut + r.pen, 0) + otherRows.reduce((t, r) => t + r.total, 0));
@@ -362,7 +369,10 @@ export default function LoanForm() {
       : renewId ? `Loan created · ${money(round2(adjustAmt + oldPenAmt + cutTotal))} cut · loan #${old?.loan_no} keeps running`
       : cutTotal > 0 ? `Loan created · ${money(cutTotal)} dues cut` : 'Loan created');
 
-    if (res) navigate(`/loans/${res.id}`);
+    if (res) {
+      clearDraft(draftKey);
+      navigate(`/loans/${res.id}`);
+    }
   }
 
   /** One of the borrower's running loans, with an optional cut of its dues from this new loan. */
@@ -452,8 +462,19 @@ export default function LoanForm() {
         hindi={isEdit ? 'उधारी बदलें' : renewId ? 'लोन रिन्यू' : 'नई उधारी'}
         subtitle="Every amount is flexible — type over any “auto” value to set your own."
       >
-        <Link to={isEdit ? `/loans/${id}` : renewId ? `/loans/${renewId}` : '/loans'} className="btn">Cancel</Link>
+        <Link to={isEdit ? `/loans/${id}` : renewId ? `/loans/${renewId}` : '/loans'} className="btn" onClick={() => clearDraft(draftKey)}>Cancel</Link>
       </PageHeader>
+      {draft && (
+        <div className="alert small" style={{ marginBottom: 12 }}>
+          Your unsaved form was brought back · जो भरा था वो वापस आ गया.{' '}
+          <button
+            type="button" className="btn btn-sm"
+            onClick={() => { clearDraft(draftKey); navigate(0); }}
+          >
+            Start fresh · नया फॉर्म
+          </button>
+        </div>
+      )}
 
       <form onSubmit={submit} className="loan-form">
         <div className="loan-form-main">

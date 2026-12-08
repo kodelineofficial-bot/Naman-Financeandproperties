@@ -57,11 +57,15 @@ export default function Layout() {
       .channel('db-changes')
       .on('postgres_changes', { event: '*', schema: 'public' }, refresh)
       .subscribe((status) => { if (status === 'SUBSCRIBED') refresh(); });
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    window.addEventListener('focus', refresh);
+    // Coming back to the tab after a while: fetch fresh numbers once. Not on every window
+    // focus / quick app switch — that re-drew lists and moved the page while the client worked.
+    let hiddenAt = 0;
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 60_000) refresh();
+    };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(channel);
     };

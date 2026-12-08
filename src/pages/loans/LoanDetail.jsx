@@ -200,6 +200,10 @@ function GiveMoneyModal({ loan, pending, defaultDays, onClose }) {
   if (cutTotal > pending + 0.001) errors.push(`Cuts for other loans ${money(cutTotal)} are more than the money still to give ${money(pending)}.`);
   if (cash < -0.001) errors.push(`Advance + cuts ${money(round2(advance + cutTotal))} are more than the money given ${money(amount)}.`);
   const paidTill = advance > 0 ? Math.floor((toNum(loan.collected_total) + advance) / inst + 1e-9) : 0;
+  // This loan's own overdue / penalty, shown like the other loans' (advance kept covers the overdue first).
+  const ownOverdue = round2(toNum(loan.overdue));
+  const ownPenalty = round2(toNum(loan.penalty_due));
+  const ownOverdueCut = round2(Math.min(ownOverdue, balance, Math.max(0, amount)));
 
   const setDays = (days) => {
     const d = days === '' ? '' : String(Math.max(0, Math.floor(toNum(days))));
@@ -228,6 +232,31 @@ function GiveMoneyModal({ loan, pending, defaultDays, onClose }) {
     <Modal title={`Give money · पैसे देना — ${loan.borrower_name}`} onClose={onClose} wide={otherLoans.length > 0}>
       <form onSubmit={submit}>
         <p className="muted small">Still to give on this loan: <strong>{money(pending)}</strong></p>
+        <div className={`help-box ${ownOverdue > 0 || ownPenalty > 0 ? 'renew-box' : ''}`} style={{ marginBottom: 10 }}>
+          <strong>This loan #{loan.loan_no} · यही लोन</strong>
+          <span className="muted small">
+            {inst > 0 && <> · {money(inst)}{F.per}</>} · balance {money(balance)}
+            {ownOverdue > 0 ? <> · overdue <span className="amt-out">{money(ownOverdue)}</span></> : ' · nothing overdue'}
+            {ownPenalty > 0 ? <> · penalty <span className="amt-out">{money(ownPenalty)}</span></> : ' · no penalty'}
+            {loan.paid_till && <> · paid till {fmtDateShort(loan.paid_till)}</>}
+          </span>
+          {canAdvance && ownOverdue > 0 && (
+            <div className="btn-row" style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${f.keep && round2(f.advance) === ownOverdueCut ? 'btn-primary' : ''}`}
+                onClick={() => setF({ ...f, keep: true, advance: String(ownOverdueCut), days: daysFor(ownOverdueCut) })}
+              >
+                Keep overdue {money(ownOverdueCut)} as advance
+              </button>
+            </div>
+          )}
+          {ownPenalty > 0 && (
+            <div className="muted small" style={{ marginTop: 4 }}>
+              Penalty of this loan is not cut here — take it with <strong>+ Payment</strong> (Penalty taken box).
+            </div>
+          )}
+        </div>
         <div className="form-grid">
           <Field label="Date">
             <input type="date" required max={todayStr()} value={f.paid_on} onChange={(e) => setF({ ...f, paid_on: e.target.value })} />
