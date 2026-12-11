@@ -44,7 +44,7 @@ export default function Borrowers() {
           disabled={!rows.length}
           onClick={() =>
             downloadCSV(`borrowers-${todayStr()}.csv`, rows, [
-              { key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone' }, { key: 'occupation', label: 'Work' },
+              { key: 'name', label: 'Full name' }, { key: 'phone', label: 'Phone' }, { key: 'occupation', label: 'Work' },
               { key: 'address', label: 'Address' }, { key: 'loans', label: 'Loans' }, { key: 'outstanding', label: 'Balance' },
               { key: 'overdue', label: 'Overdue' },
             ])

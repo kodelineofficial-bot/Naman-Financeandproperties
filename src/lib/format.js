@@ -1,3 +1,4 @@
+import { XLSX_TYPE, buildXlsx, downloadBytes } from './xlsx.js';
 // Formatting + date helpers. Dates are handled as 'YYYY-MM-DD' strings in local (India) time.
 
 const inr = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -131,21 +132,31 @@ export function whatsappLink(phone, text) {
 }
 
 /** columns: [{ key, label, value?: (row) => any }] */
+/**
+ * Download a list as a real Excel file (.xlsx). Every column is as wide as its longest
+ * value (so full names and addresses show, not cut off like in a CSV). Amounts stay
+ * numbers; phone numbers and ids stay text.
+ */
 export function downloadCSV(filename, rows, columns) {
-  const esc = (v) => {
-    const s = v == null ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const lines = [columns.map((c) => esc(c.label)).join(',')];
-  for (const r of rows) {
-    lines.push(columns.map((c) => esc(c.value ? c.value(r) : r[c.key])).join(','));
-  }
-  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const sheet = excelSheet(rows, columns);
+  downloadBytes(filename.replace(/\.csv$/i, '') + '.xlsx', buildXlsx([{ name: 'Sheet1', ...sheet }]), XLSX_TYPE);
+}
+
+/** Columns ({ key | value, label }) → xlsx sheet with auto widths. Exported for tests. */
+export function excelSheet(rows, columns) {
+  const cols = columns.map((c) => {
+    const get = c.value || ((r) => r[c.key]);
+    const isPhone = /phone|mobile/i.test(`${c.key || ''} ${c.label || ''}`);
+    const value = (r) => {
+      const v = get(r);
+      // '1234.50' from the database → a number Excel can add up (not phones / long ids).
+      if (!isPhone && typeof v === 'string' && /^-?\d{1,9}(\.\d+)?$/.test(v)) return Number(v);
+      return v;
+    };
+    const longest = rows.reduce((m, r) => Math.max(m, String(value(r) ?? '').length), String(c.label).length);
+    return { label: c.label, value, width: Math.min(60, Math.max(8, longest + 2)) };
+  });
+  return { columns: cols, rows };
 }
 
 export const sum = (rows, key) =>

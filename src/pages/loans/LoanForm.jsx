@@ -11,7 +11,7 @@ import { useAction, useLoad } from '../../lib/hooks.js';
 import { clearDraft, readDraft, useDraft } from '../../lib/draft.js';
 import { q, supabase } from '../../lib/supabase.js';
 import { BORROWER_FIELDS, BorrowerFields, cleanBorrower } from './BorrowerForm.jsx';
-import { DaysToCut, DuesCutPicker, duesCutErrors, duesCutRows, saveDuesCuts } from './DuesCut.jsx';
+import { DaysToCut, DuesCutPicker, duesCutErrors, duesCutRows, isRunning, penaltyOnly, saveDuesCuts } from './DuesCut.jsx';
 
 const AUTO_FIELDS = ['interest_amount', 'daily_installment', 'total_repayable', 'duration_days', 'advance_amount'];
 
@@ -123,8 +123,9 @@ export default function LoanForm() {
   const running = useLoad(
     () =>
       !isEdit && runningOf
-        ? q(supabase.from('loan_summary').select('id,loan_no,borrower_name,principal,outstanding,overdue,penalty_due,daily_installment,frequency').eq('borrower_id', runningOf).in('status', ['active', 'defaulted']).order('loan_no'))
-          .then((rows) => rows.filter((r) => r.id !== renewId))
+        ? q(supabase.from('loan_summary').select('id,loan_no,borrower_name,principal,outstanding,overdue,penalty_due,daily_installment,frequency,status').eq('borrower_id', runningOf).in('status', ['active', 'defaulted', 'closed', 'renewed']).order('loan_no'))
+          // Running loans, plus finished (closed / renewed) loans that still owe penalty — it can be cut from this loan.
+          .then((rows) => rows.filter((r) => r.id !== renewId && (isRunning(r) || round2(toNum(r.penalty_due)) > 0)))
         : [],
     [runningOf, renewId, isEdit],
   );
@@ -150,6 +151,7 @@ export default function LoanForm() {
     setCuts((c) => {
       if (c[r.id]) return { ...c, [r.id]: { ...c[r.id], on } };
       const penalty = String(round2(toNum(r.penalty_due)));
+      if (penaltyOnly(r)) return { ...c, [r.id]: { on, amount: '0', penalty } };
       if (r.frequency !== 'monthly') return { ...c, [r.id]: { on, amount: String(round2(toNum(r.overdue))), penalty } };
       // default: the overdue months, at least one
       const months = Math.min(Math.max(1, Math.ceil(toNum(r.overdue) / toNum(r.daily_installment) - 0.001)), monthsLeft(r));
@@ -375,8 +377,33 @@ export default function LoanForm() {
     }
   }
 
+  /** A finished loan (installments paid / closed / renewed) that still owes penalty: cut only the penalty. */
+  function penaltyOnlyBox(r) {
+    const c = cuts[r.id];
+    return (
+      <div key={r.id} className="help-box renew-box" style={{ marginTop: 12 }}>
+        ⚠ <strong>Loan #{r.loan_no}</strong> ({money(r.principal)}) {r.status === 'renewed' ? 'was renewed' : isRunning(r) ? 'is fully paid' : 'is closed'} — installments are done,
+        but penalty (जुर्माना) <strong>{money(r.penalty_due)}</strong> is still due.
+        <div style={{ marginTop: 8 }}>
+          <label className="check">
+            <input type="checkbox" checked={!!c?.on} onChange={(e) => toggleCut(r, e.target.checked)} />
+            Cut the leftover penalty of loan #{r.loan_no} from this new loan (जुर्माना काटें)
+          </label>
+          {c?.on && (
+            <div className="form-grid" style={{ marginTop: 8 }}>
+              <Field label="Penalty to cut ₹ · जुर्माना" hint={`Penalty due ${money(r.penalty_due)} — counted as penalty income. Not cash — not in the cash book.`}>
+                <input type="number" min="0" step="any" value={c.penalty} onChange={(e) => setCuts((x) => ({ ...x, [r.id]: { ...x[r.id], penalty: e.target.value } }))} />
+              </Field>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   /** One of the borrower's running loans, with an optional cut of its dues from this new loan. */
   function runningLoanBox(r, inRenew) {
+    if (penaltyOnly(r)) return penaltyOnlyBox(r);
     const c = cuts[r.id];
     const overdue = round2(toNum(r.overdue));
     const monthly = r.frequency === 'monthly';
@@ -530,8 +557,8 @@ export default function LoanForm() {
                   </p>
                   {(running.data || []).length > 0 && (
                     <>
-                      <h4 style={{ marginTop: 16, marginBottom: 0 }}>Other running loans of {old.borrower_name} · बाकी लोन</h4>
-                      <p className="muted small" style={{ margin: 0 }}>Tick any loan to cut its installments from this new loan too — overdue, a part, or the full balance.</p>
+                      <h4 style={{ marginTop: 16, marginBottom: 0 }}>Other loans of {old.borrower_name} (running, or penalty left) · बाकी लोन</h4>
+                      <p className="muted small" style={{ margin: 0 }}>Tick any loan to cut its installments (overdue, a part, or the full balance) or its leftover penalty from this new loan too.</p>
                       <ErrorBox error={running.error} />
                       {running.data.map((r) => runningLoanBox(r, true))}
                     </>

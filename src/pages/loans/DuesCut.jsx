@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ErrorBox, Field } from '../../components/ui.jsx';
-import { duesCutCall, duesCutRows, duesCutStart } from '../../lib/duesCut.js';
+import { duesCutCall, duesCutRows, duesCutStart, isRunning, penaltyOnly } from '../../lib/duesCut.js';
 import { money, round2, toNum } from '../../lib/format.js';
 import { freqOf } from '../../lib/loanMath.js';
 import { useLoad } from '../../lib/hooks.js';
 import { q, supabase } from '../../lib/supabase.js';
 
-export { duesCutErrors, duesCutRows, duesCutStart } from '../../lib/duesCut.js';
+export { duesCutErrors, duesCutRows, duesCutStart, isRunning, penaltyOnly } from '../../lib/duesCut.js';
 
 /**
  * Cut anyone's dues (overdue + penalty) from a loan's cash (migration 027), or close
@@ -57,7 +57,7 @@ export function DuesCutPicker({ picks, onChange, excludeLoanId, excludeBorrowerI
     () => q(
       supabase.from('loan_summary')
         .select('id,loan_no,borrower_id,borrower_name,borrower_phone,outstanding,overdue,penalty_due,frequency,daily_installment,status')
-        .in('status', ['active', 'defaulted'])
+        .in('status', ['active', 'defaulted', 'closed', 'renewed'])
         .order('loan_no'),
     ),
     [],
@@ -68,7 +68,8 @@ export function DuesCutPicker({ picks, onChange, excludeLoanId, excludeBorrowerI
     if (!s) return [];
     return (loans.data || [])
       .filter((l) => l.id !== excludeLoanId && l.borrower_id !== excludeBorrowerId && !picked.has(l.id))
-      .filter((l) => toNum(l.outstanding) > 0 || toNum(l.penalty_due) > 0)
+      // Running loans with something to cut, or finished loans that still owe penalty.
+      .filter((l) => (isRunning(l) && toNum(l.outstanding) > 0) || toNum(l.penalty_due) > 0)
       .filter((l) => `${l.borrower_name} ${l.borrower_phone || ''} #${l.loan_no} ${l.loan_no}`.toLowerCase().includes(s))
       .slice(0, 20);
   }, [loans.data, search, excludeLoanId, excludeBorrowerId, picks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -98,7 +99,9 @@ export function DuesCutPicker({ picks, onChange, excludeLoanId, excludeBorrowerI
             >
               <strong>{l.borrower_name} · Loan #{l.loan_no}</strong>
               <span className="muted small">
-                Overdue {money(l.overdue)} · Penalty {money(l.penalty_due)} · Balance {money(l.outstanding)}
+                {penaltyOnly(l)
+                  ? <>{isRunning(l) ? 'Installments paid' : l.status === 'renewed' ? 'Renewed' : 'Closed'} · only penalty left {money(l.penalty_due)}</>
+                  : <>Overdue {money(l.overdue)} · Penalty {money(l.penalty_due)} · Balance {money(l.outstanding)}</>}
               </span>
             </button>
           ))}
@@ -117,6 +120,21 @@ export function DuesCutPicker({ picks, onChange, excludeLoanId, excludeBorrowerI
               </span>
               <button type="button" className="icon-btn danger" title="Remove" onClick={() => onChange(picks.filter((x) => x.loan.id !== l.id))}>✕</button>
             </div>
+            {penaltyOnly(l) ? (
+              <>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {isRunning(l) ? 'Installments all paid' : l.status === 'renewed' ? 'Loan was renewed' : 'Loan is closed'} — only <strong>penalty {money(l.penalty_due)}</strong> is left.
+                </div>
+                <div className="form-grid" style={{ marginTop: 8 }}>
+                  <Field label="Penalty to cut ₹ · जुर्माना" hint={`Penalty due ${money(l.penalty_due)} — counted as penalty income`}>
+                    <input type="number" min="0" step="any" value={r.penalty} onChange={(e) => update(l.id, { penalty: e.target.value })} />
+                  </Field>
+                </div>
+                <p className="muted small" style={{ margin: '6px 0 0' }}>
+                  Day Book: {money(r.total)} goes out as part of this loan and comes in as {l.borrower_name}&apos;s penalty income. No cash moves.
+                </p>
+              </>
+            ) : (<>
             <div className="muted small" style={{ marginTop: 4 }}>
               Balance {money(l.outstanding)} · Overdue {money(l.overdue)} · <strong>Penalty due {money(l.penalty_due)}</strong> · {money(l.daily_installment)}{F.per}
             </div>
@@ -162,6 +180,7 @@ export function DuesCutPicker({ picks, onChange, excludeLoanId, excludeBorrowerI
               Day Book: {money(r.total)} goes out as part of this loan and comes in on {l.borrower_name}&apos;s loan
               ({money(r.cut)} collection{r.pen > 0 ? ` + ${money(r.pen)} penalty income` : ''}). Cash in hand moves only by what you really hand over.
             </p>
+            </>)}
           </div>
         );
       })}

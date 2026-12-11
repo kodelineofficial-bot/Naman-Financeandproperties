@@ -10,9 +10,19 @@ import { money, round2, toNum } from './format.js';
  * A pick is { loan, amount, penalty, close }; amount = installments, penalty apart.
  */
 
+export const isRunning = (loan) => !loan.status || loan.status === 'active' || loan.status === 'defaulted';
+
+/**
+ * Installments all paid (or the loan is closed / renewed) but penalty still due:
+ * only that penalty can be cut (migration 040), with no installment amount.
+ */
+export const penaltyOnly = (loan) =>
+  round2(toNum(loan.penalty_due)) > 0 && (!isRunning(loan) || round2(toNum(loan.outstanding)) <= 0);
+
 /** Starting values for a picked loan: keep running → its overdue; close → the full balance. */
 export function duesCutStart(loan, close = false) {
   const outstanding = round2(toNum(loan.outstanding));
+  if (penaltyOnly(loan)) return { close: false, amount: '0', penalty: String(round2(toNum(loan.penalty_due))) };
   return {
     close,
     amount: String(close ? outstanding : round2(Math.min(toNum(loan.overdue), outstanding))),
@@ -40,6 +50,7 @@ export function duesCutErrors(rows) {
     if (r.cut > round2(toNum(r.loan.outstanding)) + 0.001) errors.push(`${who}: cannot cut more than its balance ${money(r.loan.outstanding)}.`);
     if (r.pen > round2(toNum(r.loan.penalty_due)) + 0.001) errors.push(`${who}: penalty cut is more than its penalty due ${money(r.loan.penalty_due)}.`);
     if (r.close && r.total <= 0) errors.push(`${who}: enter an amount to cut to close it.`);
+    if (!isRunning(r.loan) && r.cut > 0) errors.push(`${who}: this loan is ${r.loan.status} — only its leftover penalty can be cut.`);
   }
   return errors;
 }

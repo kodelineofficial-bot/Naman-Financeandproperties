@@ -78,7 +78,7 @@ export default function LoansList() {
     if (isToday) {
       downloadCSV(`due-today-${today}.csv`, rows, [
         { key: 'loan_no', label: 'Loan #' },
-        { key: 'borrower_name', label: 'Borrower' },
+        { key: 'borrower_name', label: 'Full name' },
         { key: 'borrower_phone', label: 'Phone' },
         { key: 'borrower_occupation', label: 'Work' },
         { key: 'borrower_address', label: 'Address' },
@@ -96,7 +96,7 @@ export default function LoansList() {
     }
     downloadCSV(`loans-${todayStr()}.csv`, rows, [
       { key: 'loan_no', label: 'Loan #' },
-      { key: 'borrower_name', label: 'Borrower' },
+      { key: 'borrower_name', label: 'Full name' },
       { key: 'borrower_phone', label: 'Phone' },
       { key: 'borrower_occupation', label: 'Work' },
       { key: 'loan_date', label: 'Loan date' },
