@@ -139,7 +139,7 @@ export async function buildExport(from, to, onStep = () => {}) {
     ['Attendance marks', attendance.length],
     ['Loans deleted in range', deletions.length],
     ['Settings: interest % / extra % / daily per 10k', `${settings?.default_interest_pct} / ${settings?.default_markup_pct} / ${settings?.default_daily_per_10k}`],
-    ['Settings: penalty', settings?.penalty_enabled ? `On · ₹${settings.penalty_per_day}/day from day ${toNum(settings.penalty_grace_days) + 2}` : 'Off'],
+    ['Settings: penalty', settings?.penalty_enabled ? `On · ₹${settings.penalty_per_day}/day once ${toNum(settings.penalty_grace_days) + 2} installments are unpaid` : 'Off'],
     ['Note', 'Entries are the ones dated in this range. Borrowers, Borrower Loans, employees and templates are full lists (all time). Loan figures (stage, balance, overdue, penalty) are as of the day of export.'],
   ].map(([k, v]) => ({ k, v }));
 

@@ -144,10 +144,14 @@ export function deriveLoan(f, ov, dailyPer10k = 150, freq = 'daily') {
  * Day-by-day khata for one loan.
  *
  * The schedule is every day of the loan (total ÷ daily), from collection_start_date.
- * The advance kept at loan time fills the first days, then all cash collected
- * fills the rest day by day, oldest day first. So with ₹150/day, a ₹300 payment
- * fills 2 days and ₹600 fills 4 days — and a late payment fills the days that
- * were missed before it.
+ * The advance kept at loan time fills the first days. Daily loans: cash paid on
+ * a day first fills that same day; what is left over (₹300 paid on a ₹150 day,
+ * or a payment on a day outside the schedule) fills the unpaid days, oldest
+ * first. So paying only today's ₹150 leaves the old missed days unpaid (red) —
+ * the same unpaid days the penalty counts (041) — and ₹450 fills today plus
+ * the 2 oldest missed days. Monthly loans: all cash fills the installments
+ * oldest first.
+ * paidTill is "paid up to" by amount: everything collected laid end to end.
  *
  * Returns
  *   days     : [{ date, due, covered, received, state, inSchedule, byAdvance }]
@@ -178,25 +182,54 @@ export function buildLoanCalendar(loan, repayments, today) {
   const start = loan.collection_start_date;
   const schedule = {};
   const list = [];
-  let paidTill = null;
   const counts = { paid: 0, partial: 0, missed: 0, advance: 0, future: 0 };
+  // "Paid up to": all cash + advance laid end to end, oldest installment first.
+  let paidTill = null;
+  {
+    let left = round2(advancePool + pool);
+    for (let i = 0; i < nDays; i++) {
+      const due = round2(Math.min(daily, total - daily * i));
+      if (left < due - 0.001) break;
+      left = round2(left - due);
+      paidTill = periodDate(freq, start, i + 1);
+    }
+  }
+  // 1) advance fills the first installments; daily loans: each day's cash fills that day.
+  const sameDay = {};
   for (let i = 0; i < nDays; i++) {
     const date = periodDate(freq, start, i + 1);
     const due = round2(Math.min(daily, total - daily * i));
     const fromAdvance = round2(Math.min(due, advancePool));
     advancePool = round2(advancePool - fromAdvance);
-    const fromCash = round2(Math.min(due - fromAdvance, Math.max(0, pool)));
-    pool = round2(pool - fromCash);
-    const covered = round2(fromAdvance + fromCash);
+    let fromCash = 0;
+    if (freq === 'daily' && received[date] > 0) {
+      fromCash = round2(Math.min(due - fromAdvance, received[date] - (sameDay[date] || 0)));
+      sameDay[date] = round2((sameDay[date] || 0) + fromCash);
+      pool = round2(pool - fromCash);
+    }
+    list.push({ n: i + 1, date, due, fromAdvance, fromCash, received: 0 });
+  }
+  // 2) the rest of the cash fills the unpaid installments, oldest first.
+  for (const row of list) {
+    const more = round2(Math.min(row.due - row.fromAdvance - row.fromCash, Math.max(0, pool)));
+    pool = round2(pool - more);
+    row.fromCash = round2(row.fromCash + more);
+  }
+  for (const row of list) {
+    const { date, due, fromAdvance } = row;
+    const covered = round2(fromAdvance + row.fromCash);
     const byAdvance = fromAdvance >= due - 0.001;
     let state;
     if (covered >= due - 0.001) state = date > today ? 'advance' : 'paid';
     else if (covered > 0) state = 'partial';
     else state = date > today ? 'future' : 'missed';
-    if (state === 'paid' || state === 'advance') paidTill = date;
     counts[state] += 1;
     schedule[date] = { due, covered, state, byAdvance };
-    list.push({ n: i + 1, date, due, covered, state, byAdvance, received: 0 });
+    row.covered = covered;
+    row.state = state;
+    row.byAdvance = byAdvance;
+    delete row.fromAdvance;
+    delete row.fromCash;
   }
   const end = nDays > 0 ? periodDate(freq, start, nDays) : start;
   // Cash received in each installment's window (its due date up to the next one).

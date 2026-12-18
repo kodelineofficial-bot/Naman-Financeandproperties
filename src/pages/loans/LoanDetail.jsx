@@ -1007,7 +1007,7 @@ export default function LoanDetail() {
           label="Penalty · जुर्माना"
           value={money(penaltyDue)}
           tone={penaltyDue > 0 ? 'red' : undefined}
-          hint={`${toNum(l.penalty_days)} penalty day(s) · ${l.penalty_off ? 'off for this loan' : penaltyOn ? `${money(l.penalty_rate)}/day after ${penaltyStartDay} unpaid days in a row` : 'off in Settings'}`}
+          hint={`${toNum(l.penalty_days)} penalty day(s) · ${l.penalty_off ? 'off for this loan' : penaltyOn ? `${money(l.penalty_rate)}/day once ${penaltyStartDay} days are unpaid` : 'off in Settings'}`}
           onClick={() => document.getElementById('penalty-card')?.scrollIntoView({ behavior: 'smooth' })}
         />
       </div>
@@ -1118,7 +1118,7 @@ export default function LoanDetail() {
           ) : !penaltyOn ? (
             <>Penalty is off in <Link to="/settings">Settings</Link>. </>
           ) : (
-            <>{money(l.penalty_rate)} per day{ownPenalty ? ' (set on this loan)' : ''} when {penaltyStartDay} or more days in a row go unpaid (all those days are charged) · </>
+            <>{money(l.penalty_rate)} per day{ownPenalty ? ' (set on this loan)' : ''} when {penaltyStartDay} or more installments are unpaid, in a row or not (on that day {penaltyStartDay} days are charged, then every day until fewer than {penaltyStartDay} are unpaid) · </>
           )}
           {data.penaltyOpening.date && !l.penalty_off && (
             <>Set by hand: <strong>{money(data.penaltyOpening.amount)}</strong> up to {fmtDateLong(data.penaltyOpening.date)}, counted from the next day · </>

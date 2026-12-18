@@ -188,7 +188,7 @@ export default function Settings() {
               <Field label="Penalty per day (₹)" hint="For every day the borrower is behind">
                 <input type="number" min="0" step="any" value={f.penalty_per_day} onChange={set('penalty_per_day')} />
               </Field>
-              <Field label="Penalty starts on day" hint="Days in a row with no payment · 3 = on the 3rd unpaid day all 3 days are charged; any payment starts again">
+              <Field label="Penalty starts on day" hint="Unpaid installments, in a row or not · 3 = the day 3 are unpaid, all 3 days are charged; then every day until fewer than 3 are unpaid">
                 <input type="number" min="2" step="1" value={f.penalty_start_day} onChange={set('penalty_start_day')} />
               </Field>
               <Field label="Count penalty from" hint="Missed days before this date are not charged">
@@ -199,11 +199,10 @@ export default function Settings() {
           <p className="muted small">
             {f.penalty_enabled ? (
               <>
-                Example: penalty {money(f.penalty_per_day)}/day, starting on day {startDay}. Only days in a row with no payment count:
-                {' '}{startDay - 1} unpaid day{startDay - 1 === 1 ? '' : 's'} in a row = no penalty. On the {startDay}th unpaid day in a row
-                all of them are charged = {money(startDay * toNum(f.penalty_per_day))}, then {money(f.penalty_per_day)} more for each
-                further unpaid day (day {startDay + 1} = {money((startDay + 1) * toNum(f.penalty_per_day))}). Any payment ends the run —
-                missing a single day now and then is never charged. Penalty already showing stays, today's too: paying on day {startDay} keeps {money(startDay * toNum(f.penalty_per_day))}, and a payment entered later with an earlier date does not take it back — only Take penalty / Waive / Edit penalty lowers it.
+                Example: penalty {money(f.penalty_per_day)}/day, starting on day {startDay}. Unpaid installments are counted, in a row or not
+                (a half-paid one counts): {startDay - 1} unpaid = no penalty. The day {startDay} are unpaid, {startDay} days are charged
+                = {money(startDay * toNum(f.penalty_per_day))}, then {money(f.penalty_per_day)} more every day while {startDay} or more stay unpaid —
+                paying only that day's installment does not stop it; paying the old ones too (fewer than {startDay} left unpaid) does. Penalty already showing stays, today's too: paying on day {startDay} keeps {money(startDay * toNum(f.penalty_per_day))}, and a payment entered later with an earlier date does not take it back — only Take penalty / Waive / Edit penalty lowers it.
                 Counted from {fmtDateLong(f.penalty_from)}, and for each loan from the day it was entered in the software. Penalty is kept separate from the loan balance — take it or
                 waive it (माफ़) from the loan page. A single loan can be kept penalty-free from its page.
               </>
