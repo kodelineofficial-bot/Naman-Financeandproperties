@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import ProfilePhoto from '../../components/ProfilePhoto.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { Card, Empty, ErrorBox, ExportButton, Loading, PageHeader, PrintButton, Progress, Stat, StatusBadge } from '../../components/ui.jsx';
-import { fmtDate, money, sum, whatsappLink } from '../../lib/format.js';
+import { fmtDate, money, round2, sum, toNum, whatsappLink } from '../../lib/format.js';
 import { freqOf } from '../../lib/loanMath.js';
 import { useAction, useLoad } from '../../lib/hooks.js';
 import { q, supabase } from '../../lib/supabase.js';
@@ -58,7 +58,7 @@ export default function BorrowerDetail() {
             { label: 'Loan #', key: 'loan_no' }, { label: 'Date', key: 'loan_date' }, { label: 'Status', key: 'status' },
             { label: 'Principal', key: 'principal' }, { label: 'Installment', key: 'daily_installment' }, { label: 'Type', value: (l) => freqOf(l).label }, { label: 'Total to pay', key: 'total_repayable' },
             { label: 'Collected', key: 'collected_total' }, { label: 'Paid till', key: 'paid_till' },
-            { label: 'Balance', key: 'outstanding' }, { label: 'Overdue', key: 'overdue' },
+            { label: 'Balance', key: 'outstanding' }, { label: 'Overdue', key: 'overdue' }, { label: 'Penalty due', key: 'penalty_due' },
           ]}
         />
         <PrintButton />
@@ -70,6 +70,12 @@ export default function BorrowerDetail() {
         <Stat label="Principal taken (all time)" value={money(sum(loans, 'principal'))} />
         <Stat label="Balance" value={money(sum(open, 'outstanding'))} tone="gold" />
         <Stat label="Overdue" value={money(sum(open, 'overdue'))} tone={sum(open, 'overdue') > 0 ? 'red' : undefined} />
+        {(() => {
+          // all loans: a closed / renewed loan can still owe penalty
+          const pen = round2(loans.reduce((s, l) => s + toNum(l.penalty_due), 0));
+          const n = loans.filter((l) => toNum(l.penalty_due) > 0).length;
+          return <Stat label="Penalty · जुर्माना" value={money(pen)} tone={pen > 0 ? 'red' : undefined} hint={pen > 0 ? `${n} loan${n === 1 ? '' : 's'}` : 'All loans'} />;
+        })()}
       </div>
 
       <div className="grid-2">

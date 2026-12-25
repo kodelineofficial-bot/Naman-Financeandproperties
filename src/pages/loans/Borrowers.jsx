@@ -14,12 +14,13 @@ export default function Borrowers() {
   const { data, loading, error } = useLoad(async () => {
     const [borrowers, loans] = await Promise.all([
       q(supabase.from('borrowers').select('*').order('name')),
-      q(supabase.from('loan_summary').select('borrower_id,status,outstanding,overdue,principal')),
+      q(supabase.from('loan_summary').select('borrower_id,status,outstanding,overdue,principal,penalty_due')),
     ]);
     const agg = {};
     for (const l of loans) {
-      const a = (agg[l.borrower_id] ||= { loans: 0, open: 0, outstanding: 0, overdue: 0, principal: 0, defaulted: 0 });
+      const a = (agg[l.borrower_id] ||= { loans: 0, open: 0, outstanding: 0, overdue: 0, principal: 0, penalty: 0, defaulted: 0 });
       a.loans += 1;
+      a.penalty = round2(a.penalty + toNum(l.penalty_due)); // closed / renewed loans can still owe penalty
       a.principal = round2(a.principal + toNum(l.principal));
       if (l.status === 'active' || l.status === 'defaulted') {
         a.open += 1;
@@ -28,7 +29,7 @@ export default function Borrowers() {
       }
       if (l.status === 'defaulted') a.defaulted += 1;
     }
-    return borrowers.map((b) => ({ ...b, ...(agg[b.id] || { loans: 0, open: 0, outstanding: 0, overdue: 0, principal: 0, defaulted: 0 }) }));
+    return borrowers.map((b) => ({ ...b, ...(agg[b.id] || { loans: 0, open: 0, outstanding: 0, overdue: 0, principal: 0, penalty: 0, defaulted: 0 }) }));
   }, []);
 
   const rows = useMemo(() => {
@@ -46,7 +47,7 @@ export default function Borrowers() {
             downloadCSV(`borrowers-${todayStr()}.csv`, rows, [
               { key: 'name', label: 'Full name' }, { key: 'phone', label: 'Phone' }, { key: 'occupation', label: 'Work' },
               { key: 'address', label: 'Address' }, { key: 'loans', label: 'Loans' }, { key: 'outstanding', label: 'Balance' },
-              { key: 'overdue', label: 'Overdue' },
+              { key: 'overdue', label: 'Overdue' }, { key: 'penalty', label: 'Penalty' },
             ])
           }
         >
@@ -68,7 +69,7 @@ export default function Borrowers() {
               <thead>
                 <tr>
                   <th>Name</th><th>Phone</th><th>Work</th><th className="num">Loans</th>
-                  <th className="num">Running</th><th className="num">Balance</th><th className="num">Overdue</th>
+                  <th className="num">Running</th><th className="num">Balance</th><th className="num">Overdue</th><th className="num">Penalty</th>
                 </tr>
               </thead>
               <tbody>
@@ -85,6 +86,7 @@ export default function Borrowers() {
                     <td className="num">{b.open}</td>
                     <td className="num"><strong>{money(b.outstanding)}</strong></td>
                     <td className={`num ${b.overdue > 0 ? 'amt-out' : 'muted'}`}>{money(b.overdue)}</td>
+                    <td className={`num ${b.penalty > 0 ? 'amt-out' : 'muted'}`}>{money(b.penalty)}</td>
                   </tr>
                 ))}
               </tbody>
